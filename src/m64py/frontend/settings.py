@@ -276,6 +276,17 @@ class Settings(QDialog, Ui_Settings):
         self.comboCountPerOp.setToolTip(
             self.get_parameter_help_safe("CountPerOp"))
 
+    def selected_plugin(self, plugin_type):
+        name = PLUGIN_NAME[plugin_type]
+        # Python 3 previews wrote keys such as "Plugins/b'Video'".
+        selected = (self.qset.value("Plugins/%s" % name)
+                    or self.qset.value("Plugins/%s" % name.decode()))
+        available = self.core.plugin_map[plugin_type]
+        for candidate in (selected, PLUGIN_DEFAULT[plugin_type], PLUGIN_FALLBACK[plugin_type]):
+            if candidate in available:
+                return candidate
+        return next(iter(available), PLUGIN_DEFAULT[plugin_type])
+
     def set_plugins(self):
         plugin_map = self.core.plugin_map
         for plugin_type in self.combomap:
@@ -289,16 +300,7 @@ class Settings(QDialog, Ui_Settings):
                 index = combo.findText(str(name))
                 combo.setItemData(index, plugin_desc)
                 combo.setItemData(index, plugin_desc, Qt.ItemDataRole.ToolTipRole)
-            current = self.qset.value("Plugins/%s" % (
-                PLUGIN_NAME[plugin_type]), PLUGIN_DEFAULT[plugin_type])
-            index = combo.findText(current)
-            if index == -1:
-                current = self.qset.value("Plugins/%s" % (
-                    PLUGIN_NAME[plugin_type]), PLUGIN_FALLBACK[plugin_type])
-                index = combo.findText(current)
-            if index == -1:
-                index = 0
-            combo.setCurrentIndex(index)
+            combo.setCurrentIndex(combo.findText(self.selected_plugin(plugin_type)))
             self.set_section(combo, button, settings)
 
     def set_resolution(self):
@@ -357,4 +359,6 @@ class Settings(QDialog, Ui_Settings):
     def save_plugins(self):
         for plugin_type in self.combomap:
             combo, button, settings = self.combomap[plugin_type]
-            self.qset.setValue("Plugins/%s" % PLUGIN_NAME[plugin_type], combo.currentText())
+            name = PLUGIN_NAME[plugin_type]
+            self.qset.setValue("Plugins/%s" % name.decode(), combo.currentText())
+            self.qset.remove("Plugins/%s" % name)

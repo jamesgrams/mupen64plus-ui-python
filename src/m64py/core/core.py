@@ -27,7 +27,6 @@ from m64py.utils import version_split
 from m64py.opts import VERBOSE
 from m64py.opts import SAVE_DIR
 from m64py.opts import SCREENSHOT_DIR
-from m64py.opts import FULLSCREEN
 from m64py.archive import ROM_TYPE
 from m64py.core.vidext import vidext
 
@@ -166,12 +165,10 @@ class Core:
             self.config = Config(self)
             if SAVE_DIR is not None:
                 self.config.open_section("Core")
-                self.config.set_parameter("SaveSRAMPath", SAVE_DIR)
+                self.config.set_parameter("SaveSRAMPath", os.fsencode(SAVE_DIR))
             if SCREENSHOT_DIR is not None:
                 self.config.open_section("Core")
-                self.config.set_parameter("ScreenshotPath", SCREENSHOT_DIR)
-            if FULLSCREEN is not None:
-                self.core_state_set(M64CORE_VIDEO_MODE, M64VIDEO_FULLSCREEN)
+                self.config.set_parameter("ScreenshotPath", os.fsencode(SCREENSHOT_DIR))
         else:
             log.debug("core_startup()")
             log.warn("error starting '%s' library" % self.core_name)

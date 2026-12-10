@@ -122,7 +122,10 @@ class MainWindow(QMainWindow, Ui_MainWindow):
                 return False
             key = event.key()
             modifiers = event.modifiers()
-            if modifiers & Qt.KeyboardModifier.AltModifier and (key == Qt.Key.Key_Enter or key == Qt.Key.Key_Return):
+            if key == Qt.Key.Key_F12 and modifiers == Qt.KeyboardModifier.NoModifier:
+                if not event.isAutoRepeat():
+                    self.worker.save_screenshot()
+            elif modifiers & Qt.KeyboardModifier.AltModifier and (key == Qt.Key.Key_Enter or key == Qt.Key.Key_Return):
                 self.toggle_fs.emit()
             else:
                 if key in QT2SDL2:
@@ -132,6 +135,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             if self.worker.state not in (M64EMU_RUNNING, M64EMU_PAUSED):
                 return False
             key = event.key()
+            if key == Qt.Key.Key_F12 and event.modifiers() == Qt.KeyboardModifier.NoModifier:
+                return True
             if key in QT2SDL2:
                 self.worker.send_sdl_keyup(QT2SDL2[key])
             return True
@@ -262,6 +267,9 @@ class MainWindow(QMainWindow, Ui_MainWindow):
                 QTimer.singleShot(1000, self.wait_for_initialize)
         else:
             self.window_size_triggered((self.width(), self.height()))
+            if self.opts.fullscreen and not self.vidext:
+                if self.worker.core_state_query(M64CORE_VIDEO_MODE) == M64VIDEO_WINDOWED:
+                    self.worker.core_state_set(M64CORE_VIDEO_MODE, M64VIDEO_FULLSCREEN)
             self.worker.toggle_actions()
 
     def on_vidext_init(self, mode):
@@ -269,6 +277,8 @@ class MainWindow(QMainWindow, Ui_MainWindow):
             self.stack.setCurrentIndex(1)
         elif mode == M64P_RENDER_VULKAN:
             self.stack.setCurrentIndex(2)
+        if self.opts.fullscreen and not self.isFullScreen():
+            self.on_toggle_fs()
         self.stack.currentWidget().activateWindow()
 
     def on_vidext_set_mode(self, context):
