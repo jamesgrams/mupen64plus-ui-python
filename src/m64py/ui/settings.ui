@@ -426,16 +426,6 @@ QGroupBox::title {
           <bool>false</bool>
          </property>
          <layout class="QGridLayout" name="gridLayout_5">
-          <item row="0" column="0">
-           <widget class="QCheckBox" name="checkOSD">
-            <property name="text">
-             <string>On Screen Display</string>
-            </property>
-            <property name="checked">
-             <bool>true</bool>
-            </property>
-           </widget>
-          </item>
           <item row="1" column="0">
            <widget class="QCheckBox" name="checkDisableScreenSaver">
             <property name="toolTip">
@@ -459,13 +449,23 @@ QGroupBox::title {
             </property>
            </widget>
           </item>
+          <item row="0" column="0">
+           <widget class="QCheckBox" name="checkOSD">
+            <property name="text">
+             <string>On Screen Display</string>
+            </property>
+            <property name="checked">
+             <bool>false</bool>
+            </property>
+           </widget>
+          </item>
           <item row="3" column="0">
-           <widget class="QCheckBox" name="checkKeepAspect">
+           <widget class="QCheckBox" name="checkPauseOnFocusLoss">
             <property name="toolTip">
-             <string>Maintain aspect-ratio on resizing</string>
+             <string>Pause emulator when window focus is lost</string>
             </property>
             <property name="text">
-             <string>Keep Aspect Ratio</string>
+             <string>Pause on Focus Loss</string>
             </property>
            </widget>
           </item>

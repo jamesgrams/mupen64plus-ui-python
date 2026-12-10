@@ -4,6 +4,7 @@ src/m64py.egg-info/
 
 # Files
 dist/*.egg
+dist/*.tar.gz
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
@@ -12,3 +13,10 @@ __pycache__/
 # Resources
 *_ui.py
 *_rc.py
+
+# Generated
+src/m64py/ui/i18n/*.qm
+
+# Editor files
+.idea
+.vscode

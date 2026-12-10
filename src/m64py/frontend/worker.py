@@ -15,12 +15,10 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import os
-import shutil
 
-from PyQt5.QtCore import QThread, QTimer
+from PyQt6.QtCore import QThread
 from sdl2 import SDL_EnableScreenSaver, SDL_DisableScreenSaver
 
-from m64py.utils import sl
 from m64py.core.defs import *
 from m64py.frontend.log import log
 from m64py.loader import find_library, unload_library
@@ -83,6 +81,8 @@ class Worker(QThread):
         """Loads core library."""
         if self.core.get_handle():
             self.core_shutdown()
+        if path is None:
+            path = os.environ.get("M64PY_CORE_LIBRARY")
         if path is not None:
             self.library_path = path
         else:
@@ -105,7 +105,6 @@ class Worker(QThread):
             self.core.core_startup(
                 str(self.library_path), self.parent.vidext)
 
-
     def core_shutdown(self):
         """Shutdowns core library."""
         if self.core.get_handle():
@@ -114,7 +113,7 @@ class Worker(QThread):
     def find_plugins(self, path=None):
         """Searches for plugins in defined directories."""
         self.plugin_files = []
-        path = path if path else self.settings.qset.value("Paths/Plugins", path)
+        path = path or os.environ.get("M64PY_PLUGIN_DIR") or self.settings.qset.value("Paths/Plugins", path)
         if path: SEARCH_DIRS.insert(0, path)
         for searchdir in SEARCH_DIRS:
             if os.path.isdir(searchdir):
@@ -206,53 +205,6 @@ class Worker(QThread):
         """Saves screenshot."""
         self.core.take_next_screenshot()
 
-    def get_screenshot(self, path):
-        """Gets last saved screenshot."""
-        name = self.core.rom_header.Name.decode()
-        rom_name = name.replace(' ', '_').lower()
-        screenshots = []
-        for filename in os.listdir(path):
-            if filename.startswith(rom_name):
-                screenshots.append(os.path.join(
-                    path, filename))
-        if screenshots:
-            return sorted(screenshots)[-1]
-        return None
-
-    def save_image(self, title=True):
-        """Saves snapshot or title image."""
-        data_path = self.core.config.get_path("UserData")
-        capture = "title" if title else "snapshot"
-        dst_path = os.path.join(data_path, capture)
-        if not os.path.isdir(dst_path):
-            os.makedirs(dst_path)
-        screenshot = self.get_screenshot(
-            os.path.join(data_path, "screenshot"))
-        if screenshot:
-            image_name = "%X%X.png" % (
-                sl(self.core.rom_header.CRC1), sl(self.core.rom_header.CRC2))
-            try:
-                shutil.copyfile(screenshot, os.path.join(dst_path, image_name))
-                log.info("Captured %s" % capture)
-            except IOError:
-                log.exception("couldn't save image %s" % image_name)
-
-    def save_title(self):
-        """Saves title."""
-        self.save_screenshot()
-        QTimer.singleShot(1500, self.save_title_image)
-
-    def save_snapshot(self):
-        """Saves snapshot."""
-        self.save_screenshot()
-        QTimer.singleShot(1500, self.save_snapshot_image)
-
-    def save_title_image(self):
-        self.parent.save_image.emit(True)
-
-    def save_snapshot_image(self):
-        self.parent.save_image.emit(False)
-
     def state_load(self, state_path=None):
         """Loads state."""
         self.core.state_load(state_path)
@@ -307,10 +259,12 @@ class Worker(QThread):
         """Toggles pause."""
         if self.state == M64EMU_RUNNING:
             self.core.pause()
+            self.parent.paused = True
             if bool(self.settings.get_int_safe("disable_screensaver", 1)):
                 SDL_EnableScreenSaver()
         elif self.state == M64EMU_PAUSED:
             self.core.resume()
+            self.parent.paused = False
             if bool(self.settings.get_int_safe("disable_screensaver", 1)):
                 SDL_DisableScreenSaver()
         self.toggle_actions()
@@ -335,6 +289,7 @@ class Worker(QThread):
         """Toggles actions state."""
         self.state = self.core_state_query(M64CORE_EMU_STATE)
         cheat = bool(self.parent.cheats.cheats) if self.parent.cheats else False
+        (load, pause, action, cheats) = True, False, False, False
         if self.state == M64EMU_STOPPED:
             (load, pause, action, cheats) = True, False, False, False
         elif self.state == M64EMU_PAUSED:

@@ -18,10 +18,10 @@ import os
 import ctypes
 import fnmatch
 
-from PyQt5.QtCore import QThread
+from PyQt6.QtCore import QThread
 
 from m64py.utils import sl
-from m64py.core.defs import m64p_rom_header
+from m64py.core.defs import M64pRomHeader
 from m64py.frontend.log import log
 from m64py.archive import Archive, EXT_FILTER
 
@@ -55,7 +55,7 @@ class ROMReader(QThread):
         return files
 
     def get_rom_crc(self, archive, fname):
-        rom_header = m64p_rom_header()
+        rom_header = M64pRomHeader()
         ctypes.memmove(
             ctypes.byref(rom_header),
             archive.read(fname, ctypes.sizeof(rom_header)),
@@ -99,7 +99,7 @@ class ROMReader(QThread):
             crc2 |= ((crc2_pre >> 24) & 0xff) << 0
         else:
             return None
-        return (crc1, crc2)
+        return crc1, crc2
 
     def read_files(self):
         """Reads files."""
@@ -115,15 +115,17 @@ class ROMReader(QThread):
                     if crc_tuple:
                         rom_settings = self.parent.core.get_rom_settings(
                             crc_tuple[0], crc_tuple[1])
+                        crc = "%X%X" % (crc_tuple[0], crc_tuple[1])
                         if rom_settings:
-                            crc = "%X%X" % (crc_tuple[0], crc_tuple[1])
                             self.roms.append((crc, rom_settings.goodname, fullpath, fname))
+                        else:
+                            self.roms.append((crc, os.path.splitext(os.path.basename(fname))[0], fullpath, fname))
                 archive.close()
             except Exception as err:
                 log.warn(str(err))
                 continue
             percent = float(filenum) / float(num_files) * 100
-            self.parent.progressBar.valueChanged.emit(percent)
+            self.parent.progressBar.valueChanged.emit(int(percent))
         self.exit()
 
     def stop(self):
@@ -135,4 +137,4 @@ class ROMReader(QThread):
     def run(self):
         """Starts thread."""
         self.read_files()
-        self.exec_()
+        self.exec()

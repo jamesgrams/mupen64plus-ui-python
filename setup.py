@@ -1,31 +1,27 @@
 #!/usr/bin/env python
 
-import fnmatch
-import glob
 import os
-import shutil
-import subprocess
+import re
+import io
 import sys
-import tempfile
-import urllib
-import zipfile
+import glob
+import shutil
+import fnmatch
+import subprocess
+import fileinput
 
-import distutils
-import distutils.command.build as distutils_build
-import distutils.command.clean as distutils_clean
 import setuptools
+from setuptools.command.build import build
 
-# Add the src folder to the path
-sys.path.insert(0, os.path.realpath("src"))
-
-from m64py.core.defs import FRONTEND_VERSION
 
 BASE_DIR = os.path.dirname(os.path.realpath(__file__))
+FRONTEND_VERSION = re.search(r'FRONTEND_VERSION\s*=\s*[\'"]([^\'"]*)[\'"]',
+    io.open(os.path.join(BASE_DIR, "src", "m64py", "core", "defs.py")).read()).group(1)
 
 
 class BuildQt(setuptools.Command):
 
-    description = "Build the QT interface"
+    description = "Build the Qt user interface"
 
     boolean_options = []
     user_options = []
@@ -36,31 +32,71 @@ class BuildQt(setuptools.Command):
     def finalize_options(self):
         pass
 
+    def newer(self, source, target):
+        return not os.path.exists(target) or (os.path.getmtime(source) > os.path.getmtime(target))
+
     def compile_rc(self, qrc_file):
-        import PyQt5
         py_file = os.path.splitext(qrc_file)[0] + "_rc.py"
-        if not distutils.dep_util.newer(qrc_file, py_file):
+        if not self.newer(qrc_file, py_file):
             return
-        origpath = os.getenv("PATH")
-        path = origpath.split(os.pathsep)
-        path.append(os.path.dirname(PyQt5.__file__))
-        os.putenv("PATH", os.pathsep.join(path))
-        if subprocess.call(["pyrcc5", qrc_file, "-o", py_file]) > 0:
+        rcc_exe = self.find_executable("rcc")
+        if rcc_exe is None:
+            self.warn("Unable to find Qt Resource Compiler (rcc)")
+            sys.exit(1)
+        if subprocess.call([rcc_exe, "-g", "python", qrc_file, "-o", py_file]) > 0:
             self.warn("Unable to compile resource file {}".format(qrc_file))
             if not os.path.exists(py_file):
                 sys.exit(1)
-        os.putenv("PATH", origpath)
+        for line in fileinput.input(py_file, inplace=True):
+            if "PySide6" in line:
+                line = line.replace("PySide6", "PyQt6")
+            sys.stdout.write(line)
 
     def compile_ui(self, ui_file):
-        from PyQt5 import uic
         py_file = os.path.splitext(ui_file)[0] + "_ui.py"
-        if not distutils.dep_util.newer(ui_file, py_file):
+        if not self.newer(ui_file, py_file):
             return
-        with open(py_file, "w") as a_file:
-            uic.compileUi(ui_file, a_file, from_imports=True)
+        uic_exe = self.find_executable("pyuic6")
+        if uic_exe is None:
+            self.warn("Unable to find Qt User Interface Compiler (pyuic6)")
+            sys.exit(1)
+        if subprocess.call([uic_exe, "-o", py_file, ui_file]) > 0:
+            self.warn("Unable to compile ui file {}".format(ui_file))
+            if not os.path.exists(py_file):
+                sys.exit(1)
+
+    def compile_ts(self, ts_file):
+        qm_file = os.path.splitext(ts_file)[0] + ".qm"
+        if not self.newer(ts_file, qm_file):
+            return
+        lr_exe = self.find_executable("lrelease")
+        if lr_exe is None:
+            self.warn("Unable to find Qt Linguist (lrelease)")
+            sys.exit(1)
+        if subprocess.call([lr_exe, ts_file, "-qm", qm_file]) > 0:
+            self.warn("Unable to compile translation file {}".format(qm_file))
+            if not os.path.exists(qm_file):
+                sys.exit(1)
+
+    def find_executable(self, name):
+        path = os.getenv("PATH").split(os.pathsep)
+        path.extend(["/usr/lib64/qt6/bin", "/usr/lib64/qt6/libexec",
+                     "/usr/lib/qt6/bin", "/usr/lib/qt6/libexec",
+                     "/usr/lib/x86_64-linux-gnu/qt6/bin", "/usr/lib/x86_64-linux-gnu/qt6/libexec"])
+
+        os.environ["PATH"] = os.pathsep.join(path)
+        exe = shutil.which(name)
+        if exe:
+            return exe
+
+        return None
 
     def run(self):
         basepath = os.path.join(os.path.dirname(__file__), "src", "m64py", "ui")
+        for dirpath, _, filenames in os.walk(basepath):
+            for filename in filenames:
+                if filename.endswith('.ts'):
+                    self.compile_ts(os.path.join(dirpath, filename))
         for dirpath, _, filenames in os.walk(basepath):
             for filename in filenames:
                 if filename.endswith('.ui'):
@@ -86,22 +122,31 @@ class BuildDmg(setuptools.Command):
     def copy_emulator(self):
         src_path = os.path.join(self.dist_dir, "mupen64plus", "Contents")
         dest_path = os.path.join(self.dist_dir, "dmg", "M64Py.app", "Contents")
-        distutils.dir_util.copy_tree(src_path, dest_path)
+        shutil.copytree(src_path, dest_path, dirs_exist_ok=True)
 
     def copy_files(self):
         dest_path = os.path.join(self.dist_dir, "dmg")
         if not os.path.exists(dest_path):
             os.mkdir(dest_path)
         shutil.move(os.path.join(self.dist_dir, "M64Py.app"), dest_path)
-        for file_name in ["AUTHORS", "ChangeLog", "COPYING", "LICENSES", "README.rst"]:
+        for file_name in ["AUTHORS", "CHANGELOG", "COPYING", "LICENSES", "README.rst"]:
             shutil.copy(os.path.join(BASE_DIR, file_name), dest_path)
         shutil.copy(os.path.join(BASE_DIR, "test", "mupen64plus.v64"), dest_path)
 
     def remove_files(self):
         dest_path = os.path.join(self.dist_dir, "dmg", "M64Py.app", "Contents")
-        for dir_name in ["include", "lib"]:
-            shutil.rmtree(os.path.join(dest_path, "Resources", dir_name), True)
-            os.remove(os.path.join(dest_path, "MacOS", dir_name))
+        for dir_name in ["QtNetwork.framework", "QtPdf.framework", "QtSvg.framework"]:
+            shutil.rmtree(os.path.join(dest_path, "Frameworks", "PyQt6", "Qt6", "lib", dir_name), True)
+        for file_name in ["QtNetwork", "QtPdf", "QtSvg"]:
+            os.remove(os.path.join(dest_path, "Frameworks", file_name))
+            os.remove(os.path.join(dest_path, "Resources", file_name))
+        for file_name in ["libqpdf.dylib", "libqsvg.dylib", "libqwbmp.dylib", "libqtga.dylib", "libqtiff.dylib", "libqwebp.dylib"]:
+            os.remove(os.path.join(dest_path, "Frameworks", "PyQt6", "Qt6", "plugins", "imageformats", file_name))
+        for dir_name in ["Frameworks", "Resources"]:
+            os.remove(os.path.join(dest_path, dir_name, "libcrypto.3.dylib"))
+            os.remove(os.path.join(dest_path, dir_name, "libssl.3.dylib"))
+        shutil.rmtree(os.path.join(dest_path, "Resources", "PyQt6", "Qt6", "translations"), True)
+        os.remove(os.path.join(dest_path, "Frameworks", "PyQt6", "Qt6", "translations"))
         os.remove(os.path.join(dest_path, "Resources", "icon-windowed.icns"))
 
     def run_build(self):
@@ -110,12 +155,8 @@ class BuildDmg(setuptools.Command):
         spec_file = os.path.join(self.dist_dir, "m64py.spec")
         os.environ["BASE_DIR"] = BASE_DIR
         os.environ["DIST_DIR"] = self.dist_dir
-        opts = {"distpath": self.dist_dir,
-                "workpath": work_path,
-                "clean_build": True,
-                "upx_dir": None,
-                "debug": False}
-        PyInstaller.building.build_main.main(None, spec_file, True, **opts)
+        PyInstaller.building.build_main.main(None, spec_file, noconfirm=True, distpath=self.dist_dir,
+                                             workpath=work_path, upx_dir=None, clean_build=True)
 
     def run_build_dmg(self):
         src_path = os.path.join(self.dist_dir, "dmg")
@@ -137,8 +178,8 @@ class BuildDmg(setuptools.Command):
                 line = line.replace("0.0.0", FRONTEND_VERSION)
             elif "icon-windowed.icns" in line:
                 line = line.replace("icon-windowed.icns", "m64py.icns")
-            elif "MacOS/m64py" in line:
-                line = line.replace("MacOS/m64py", "m64py.sh")
+            elif "<string>m64py</string>" in line:
+                line = line.replace("m64py", "m64py.sh")
             plist_file += line + "\n"
         with open(info_plist, "w") as opts:
             opts.write(plist_file)
@@ -155,8 +196,7 @@ class BuildDmg(setuptools.Command):
 
 class BuildExe(setuptools.Command):
     """
-    Requires PyQt5, rarfile, PyLZMA, PyWin32, PyInstaller and Inno
-    Setup 5.
+    Requires PyQt6, rarfile, WinRAR, PyLZMA, PyWin32, PyInstaller and Inno Setup 6.
     """
 
     description = "Generate a .exe file for distribution"
@@ -164,8 +204,8 @@ class BuildExe(setuptools.Command):
     boolean_options = []
     user_options = []
 
-    arch = "i686-w64-mingw32.static"
     dist_dir = os.path.join(BASE_DIR, "dist", "windows")
+    dest_path = os.path.join(dist_dir, "m64py")
 
     def initialize_options(self):
         pass
@@ -174,53 +214,31 @@ class BuildExe(setuptools.Command):
         pass
 
     def copy_emulator(self):
-        zippath = os.path.join(BASE_DIR, "dist", "windows", "bundle.zip")
-        zip_file = zipfile.ZipFile(zippath)
-        for name in zip_file.namelist():
-            if self.arch in name:
-                dirn = os.path.basename(os.path.dirname(name))
-                filen = os.path.basename(name)
-                if not filen:
-                    continue
-                dest_path = os.path.join(self.dist_dir, "m64py")
-                if dirn == self.arch:
-                    fullpath = os.path.join(dest_path, filen)
-                else:
-                    fullpath = os.path.join(dest_path, dirn, filen)
-                    if not os.path.exists(os.path.join(dest_path, dirn)):
-                        os.makedirs(os.path.join(dest_path, dirn))
-                unpacked = open(fullpath, "wb")
-                unpacked.write(zip_file.read(name))
-                unpacked.close()
-        zip_file.close()
+        src_path = os.path.join(self.dist_dir, "mupen64plus")
+        shutil.copytree(src_path, self.dest_path, dirs_exist_ok=True)
 
     def copy_files(self):
-        dest_path = os.path.join(self.dist_dir, "m64py")
-        rar_dir = os.path.join(os.environ["ProgramFiles(x86)"], "Unrar")
-        if not os.path.isfile(os.path.join(rar_dir, "UnRAR.exe")):
-            tempdir = tempfile.mkdtemp()
-            urllib.request.urlretrieve("http://www.rarlab.com/rar/unrarw32.exe",
-                                       os.path.join(tempdir, "unrar.exe"))
-            subprocess.call([os.path.join(tempdir, "unrar.exe"), "-s"])
-            shutil.rmtree(tempdir)
-        shutil.copy(os.path.join(rar_dir, "UnRAR.exe"), dest_path)
-        shutil.copy(os.path.join(rar_dir, "license.txt"),
-                    os.path.join(dest_path, "doc", "unrar-license.txt"))
-        for file_name in ["AUTHORS", "ChangeLog", "COPYING", "LICENSES", "README.rst"]:
-            shutil.copy(os.path.join(BASE_DIR, file_name), dest_path)
+        rar_dir = os.path.join(os.environ["ProgramFiles"], "WinRAR")
+        shutil.copy(os.path.join(rar_dir, "UnRAR.exe"), self.dest_path)
+        shutil.copy(os.path.join(rar_dir, "License.txt"),
+                    os.path.join(self.dest_path, "doc", "unrar-license"))
+        for file_name in ["AUTHORS", "CHANGELOG", "COPYING", "LICENSES", "README.rst"]:
+            shutil.copy(os.path.join(BASE_DIR, file_name), self.dest_path)
+        shutil.copy(os.path.join(BASE_DIR, "test", "mupen64plus.v64"), self.dest_path)
+        shutil.copy(os.path.join(self.dest_path, "SDL2.dll"), os.path.join(self.dest_path, "_internal"))
 
     def remove_files(self):
-        dest_path = os.path.join(self.dist_dir, "m64py")
-        for dir_name in ["api", "man6", "applications", "apps"]:
-            shutil.rmtree(os.path.join(dest_path, dir_name), True)
-        for dir_name in ["qml", "translations"]:
-            shutil.rmtree(os.path.join(dest_path, "PyQt5", "Qt", dir_name), True)
-        for file_name in glob.glob(os.path.join(dest_path, "PyQt5", "Qt*.pyd")):
-            if os.path.basename(file_name) not in ["Qt.pyd", "QtCore.pyd", "QtGui.pyd", "QtWidgets.pyd", "QtOpenGL.pyd"]:
-                os.remove(file_name)
-        for file_name in glob.glob(os.path.join(dest_path, "Qt5*.dll")):
-            if os.path.basename(file_name) not in ["Qt5Core.dll", "Qt5Gui.dll", "Qt5Widgets.dll", "Qt5OpenGL.dll"]:
-                os.remove(file_name)
+        for dir_name in ["api", "man6", "usr"]:
+            shutil.rmtree(os.path.join(self.dest_path, dir_name), True)
+        for dir_name in ["translations"]:
+            shutil.rmtree(os.path.join(self.dest_path, "_internal", "PyQt6", "Qt6", dir_name), True)
+        for file_name in glob.glob(os.path.join(self.dest_path, "_internal", "PyQt6", "Qt6", "bin", "Qt*.dll")):
+           if os.path.basename(file_name) not in ["Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll"]:
+               os.remove(file_name)
+        for file_name in ["qpdf.dll", "qsvg.dll", "qwbmp.dll", "qtga.dll", "qtiff.dll", "qwebp.dll"]:
+            os.remove(os.path.join(self.dest_path, "_internal", "PyQt6", "Qt6", "plugins", "imageformats", file_name))
+        os.remove(os.path.join(self.dest_path, "_internal", "libcrypto-3.dll"))
+        os.remove(os.path.join(self.dest_path, "_internal", "PyQt6", "Qt6", "bin", "opengl32sw.dll"))
 
     def run_build(self):
         import PyInstaller.building.build_main
@@ -228,12 +246,8 @@ class BuildExe(setuptools.Command):
         spec_file = os.path.join(self.dist_dir, "m64py.spec")
         os.environ["BASE_DIR"] = BASE_DIR
         os.environ["DIST_DIR"] = self.dist_dir
-        opts = {"distpath": self.dist_dir,
-                "workpath": work_path,
-                "clean_build": True,
-                "upx_dir": None,
-                "debug": False}
-        PyInstaller.building.build_main.main(None, spec_file, True, **opts)
+        PyInstaller.building.build_main.main(None, spec_file, noconfirm=True, distpath=self.dist_dir,
+                                             workpath=work_path, upx_dir=None, clean_build=True)
 
     def run_build_installer(self):
         iss_file = ""
@@ -248,7 +262,7 @@ class BuildExe(setuptools.Command):
             iss_file += line + "\n"
         with open(iss_out, "w") as iss:
             iss.write(iss_file)
-        iscc = os.path.join(os.environ["ProgramFiles(x86)"], "Inno Setup 5", "ISCC.exe")
+        iscc = os.path.join(os.environ["ProgramFiles(x86)"], "Inno Setup 6", "ISCC.exe")
         subprocess.call([iscc, iss_out])
 
     def run(self):
@@ -267,8 +281,7 @@ class BuildZip(BuildExe):
     def run_build_zip(self):
         os.rename(os.path.join(self.dist_dir, "m64py"),
                   os.path.join(self.dist_dir, "m64py-{}".format(FRONTEND_VERSION)))
-        shutil.make_archive(os.path.join(self.dist_dir,
-                                         "m64py-{}-portable".format(FRONTEND_VERSION)),
+        shutil.make_archive(os.path.join(self.dist_dir, "m64py-{}-x86_64-portable".format(FRONTEND_VERSION)),
                             "zip",
                             self.dist_dir, "m64py-{}".format(FRONTEND_VERSION),
                             True)
@@ -294,8 +307,8 @@ class BuildZip(BuildExe):
         lines = data.split("\n")
         for line in lines:
             if "QSettings(" in line:
-                line = line.replace("QSettings(\"m64py\", \"m64py\")",
-                                    "QSettings(os.path.join(os.getcwd(), \"m64py.ini\"), QSettings.IniFormat)")
+                line = line.replace("QSettings(config_file, QSettings.Format.IniFormat)",
+                                    "QSettings(os.path.join(os.getcwd(), \"m64py.conf\"), QSettings.Format.IniFormat)")
             settings_file += line + "\n"
         with open(settings_path, "w") as core:
             core.write(settings_file)
@@ -314,8 +327,8 @@ class CleanLocal(setuptools.Command):
 
     description = "Clean the local project directory"
 
-    wildcards = ['*.py[co]', '*_ui.py', '*_rc.py', '__pycache__']
-    excludedirs = ['.git', 'build', 'dist']
+    wildcards = ['*.py[co]', '*_ui.py', '*_rc.py', '__pycache__', '*.qm', "build", "*.egg-info"]
+    excludedirs = ['.git', 'dist']
     user_options = []
 
     def initialize_options(self):
@@ -347,43 +360,35 @@ class CleanLocal(setuptools.Command):
                 os.remove(a_path)
 
 
-class MyBuild(distutils_build.build):
-    def run(self):
-        self.run_command("build_qt")
-        distutils_build.build.run(self)
-
-
-class MyClean(distutils_clean.clean):
-    def run(self):
-        self.run_command("clean_local")
-        distutils_clean.clean.run(self)
+class BuildCustom(build):
+    sub_commands = [('build_qt', None)] + build.sub_commands
 
 
 setuptools.setup(
-    name="m64py",
-    version=FRONTEND_VERSION,
-    description="A frontend for Mupen64Plus",
-    long_description="A Qt5 front-end (GUI) for Mupen64Plus, a cross-platform plugin-based Nintendo 64 emulator.",
-    author="Milan Nikolic",
-    author_email="gen2brain@gmail.com",
-    license="GNU GPLv3",
-    url="http://m64py.sourceforge.net",
-    package_dir={'': "src"},
-    packages=["m64py", "m64py.core", "m64py.frontend", "m64py.ui"],
-    scripts=["bin/m64py"],
-    requires=["PyQt5", "PySDL2"],
-    platforms=["Linux", "Windows", "Darwin"],
-    cmdclass={
-        'build': MyBuild,
+    name = "m64py",
+    version = FRONTEND_VERSION,
+    description = "A frontend for Mupen64Plus",
+    long_description = "A Qt6 front-end (GUI) for Mupen64Plus, a cross-platform plugin-based Nintendo 64 emulator.",
+    author = "Milan Nikolic",
+    author_email = "gen2brain@gmail.com",
+    license = "GNU GPLv3",
+    url = "https://m64py.sourceforge.net",
+    package_dir = {"": "src"},
+    packages = setuptools.find_namespace_packages(where="src"),
+    exclude_package_data = {"*": ["*.jpg", "*.png", "*.svg", "*.ts"]},
+    scripts = ["bin/m64py"],
+    requires = ["PyQt6", "PySDL2"],
+    cmdclass = {
+        'build': BuildCustom,
+        'build_qt': BuildQt,
         'build_dmg': BuildDmg,
         'build_exe': BuildExe,
-        'build_qt': BuildQt,
         'build_zip': BuildZip,
-        'clean': MyClean,
-        'clean_local': CleanLocal
+        'clean': CleanLocal
     },
-    data_files=[
-        ("share/pixmaps", ["xdg/m64py.png"]),
-        ("share/applications", ["xdg/m64py.desktop"]),
+    data_files = [
+        ("share/icons/hicolor/96x96/apps", ["xdg/net.sourceforge.m64py.M64Py.png"]),
+        ("share/applications", ["xdg/net.sourceforge.m64py.M64Py.desktop"]),
+        ("share/metainfo", ["xdg/net.sourceforge.m64py.M64Py.metainfo.xml"])
     ]
 )

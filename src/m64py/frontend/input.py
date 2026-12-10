@@ -16,8 +16,7 @@
 
 import re
 
-from PyQt5.QtWidgets import QDialog
-from PyQt5.QtGui import QKeySequence
+from PyQt6.QtWidgets import QDialog
 
 from sdl2 import SDL_WasInit, SDL_InitSubSystem, SDL_QuitSubSystem, SDL_INIT_VIDEO
 from sdl2.keyboard import SDL_GetScancodeName, SDL_GetScancodeFromName
@@ -28,8 +27,8 @@ from m64py.frontend.joystick import Joystick
 from m64py.frontend.keymap import SCANCODE2KEYCODE, KEYCODE2SCANCODE
 from m64py.ui.input_ui import Ui_InputDialog
 
-KEY_RE = re.compile("([a-z]+)\((.*)\)")
-AXIS_RE = re.compile("([a-z]+)\((.*?),(.*?)\)")
+KEY_RE = re.compile(r"([a-z]+)\((.*)\)")
+AXIS_RE = re.compile(r"([a-z]+)\((.*?),(.*?)\)")
 
 
 class Input(QDialog, Ui_InputDialog):
@@ -94,7 +93,7 @@ class Input(QDialog, Ui_InputDialog):
         if SDL_WasInit(SDL_INIT_VIDEO):
             SDL_QuitSubSystem(SDL_INIT_VIDEO)
 
-    def set_section(self, section):
+    def set_section(self, section, desc=None):
         self.section = section
 
     def set_enabled(self):

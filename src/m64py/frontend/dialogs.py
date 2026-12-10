@@ -14,11 +14,12 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QDialog, QMessageBox, QListWidgetItem
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QDialog, QMessageBox, QListWidgetItem
 
 from m64py.utils import version_split
 from m64py.core.defs import FRONTEND_VERSION
+
 from m64py.ui.about_ui import Ui_AboutDialog
 from m64py.ui.license_ui import Ui_LicenseDialog
 from m64py.ui.archive_ui import Ui_ArchiveDialog
@@ -64,6 +65,6 @@ class ArchiveDialog(QDialog, Ui_ArchiveDialog):
         self.listWidget.clear()
         for fname in files:
             item = QListWidgetItem(fname)
-            item.setData(Qt.UserRole, fname)
+            item.setData(Qt.ItemDataRole.UserRole, fname)
             self.listWidget.addItem(item)
         self.listWidget.setCurrentRow(0)

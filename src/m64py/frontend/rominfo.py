@@ -16,12 +16,12 @@
 
 import os
 
-from PyQt5.QtWidgets import QMessageBox
+from PyQt6.QtWidgets import QMessageBox
 
 from m64py.utils import sl
 
 
-class RomInfo():
+class RomInfo:
     """ROM information dialog"""
 
     def __init__(self, parent=None):

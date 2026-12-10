@@ -14,8 +14,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QDialog, QLabel, QSpinBox, QComboBox, QLineEdit, QCheckBox
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QDialog, QLabel, QSpinBox, QComboBox, QLineEdit, QCheckBox
 import re
 
 from m64py.core.defs import *
@@ -63,7 +63,8 @@ class Plugin(QDialog, Ui_PluginDialog):
             item = self.gridLayout.takeAt(0)
             self.gridLayout.removeWidget(item.widget())
             self.gridLayout.removeItem(item)
-            item.widget().hide()
+            if item.widget() is not None:
+                item.widget().hide()
             del item
 
     def add_items(self):
@@ -72,7 +73,7 @@ class Plugin(QDialog, Ui_PluginDialog):
             param_name, param_type = item
             param_name = param_name.decode()
             param_help = self.config.get_parameter_help(param_name).decode()
-            param_desc = re.split(':|\(|--', param_help)[0].strip()
+            param_desc = re.split(r':|\(|--', param_help)[0].strip()
             if len(param_desc) > 35 or len(param_name) > len(param_desc):
                 param_desc = param_name
             param_help = '[' + param_name + '] ' + param_help
@@ -83,8 +84,8 @@ class Plugin(QDialog, Ui_PluginDialog):
                 widget = QLineEdit()
                 widget.setToolTip(param_help)
                 self.gridLayout.addWidget(
-                    QLabel(format_label(param_desc)), row1, 1, Qt.AlignRight)
-                self.gridLayout.addWidget(widget, row1, 2, Qt.AlignLeft)
+                    QLabel(format_label(param_desc)), row1, 1, Qt.AlignmentFlag.AlignRight)
+                self.gridLayout.addWidget(widget, row1, 2, Qt.AlignmentFlag.AlignLeft)
                 self.widgets[param_name] = (widget, widget.__class__, opts)
             elif param_type == M64TYPE_INT:
                 row1 += 1
@@ -97,7 +98,7 @@ class Plugin(QDialog, Ui_PluginDialog):
                     widget = QComboBox()
                     widget.setToolTip(param_help)
                     widget.setMinimumContentsLength(14)
-                    widget.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLength)
+                    widget.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
                     for idx, key in enumerate(sorted(opts.keys())):
                         value = opts[key]
                         opts[key] = (idx, value)
@@ -105,8 +106,8 @@ class Plugin(QDialog, Ui_PluginDialog):
                         widget.addItem(value)
                         widget.setItemData(idx, data)
                 self.gridLayout.addWidget(
-                    QLabel(format_label(param_desc)), row1, 1, Qt.AlignRight)
-                self.gridLayout.addWidget(widget, row1, 2, Qt.AlignLeft)
+                    QLabel(format_label(param_desc)), row1, 1, Qt.AlignmentFlag.AlignRight)
+                self.gridLayout.addWidget(widget, row1, 2, Qt.AlignmentFlag.AlignLeft)
                 self.widgets[param_name] = (widget, widget.__class__, opts)
             elif param_type == M64TYPE_BOOL:
                 row2 += 1
@@ -139,6 +140,7 @@ class Plugin(QDialog, Ui_PluginDialog):
     def save_items(self):
         for param_name, item in self.widgets.items():
             widget, widget_class, opts = item
+            param_value = None
             if widget_class == QLineEdit:
                 param_value = widget.text().encode()
             elif widget_class == QSpinBox:

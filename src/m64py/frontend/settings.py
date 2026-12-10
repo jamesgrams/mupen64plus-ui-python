@@ -15,15 +15,14 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import os
-import sys
 
-from PyQt5.QtCore import Qt, QSettings
-from PyQt5.QtWidgets import QDialog, QFileDialog, QRadioButton, QVBoxLayout
+from PyQt6.QtCore import Qt, QSettings
+from PyQt6.QtWidgets import QDialog, QFileDialog, QRadioButton, QVBoxLayout
 
 from m64py.core.defs import *
 from m64py.loader import find_library
 from m64py.core.vidext import MODES
-from m64py.platform import DLL_FILTER
+from m64py.platform import DLL_FILTER, CONFIG_DIR
 from m64py.frontend.plugin import Plugin
 from m64py.frontend.input import Input
 from m64py.ui.settings_ui import Ui_Settings
@@ -41,8 +40,8 @@ class Settings(QDialog, Ui_Settings):
         self.emumode = []
         self.combomap = {}
 
-        self.qset = QSettings("m64py", "m64py")
-        self.qset.setDefaultFormat(QSettings.IniFormat)
+        config_file = os.path.join(CONFIG_DIR, "m64py", "m64py.conf")
+        self.qset = QSettings(config_file, QSettings.Format.IniFormat)
 
         self.add_items()
         self.connect_signals()
@@ -122,20 +121,19 @@ class Settings(QDialog, Ui_Settings):
     def connect_combo_signals(self, combomap):
         combo, button, settings = combomap
         if settings is not None:
-            if combo != self.comboInput:
-                combo.activated.connect(
-                    lambda: self.set_section(combo, button, settings))
+            combo.activated.connect(
+                lambda: self.set_section(combo, button, settings))
             button.clicked.connect(settings.show_dialog)
 
     def browse_dialog(self, args):
         widget, groupbox, directory = args
         dialog = QFileDialog()
         if directory:
-            dialog.setFileMode(QFileDialog.Directory)
+            dialog.setFileMode(QFileDialog.FileMode.Directory)
             path = dialog.getExistingDirectory(
-                self, groupbox.title(), widget.text(), QFileDialog.ShowDirsOnly)
+                self, groupbox.title(), widget.text(), QFileDialog.Option.ShowDirsOnly)
         else:
-            dialog.setFileMode(QFileDialog.ExistingFile)
+            dialog.setFileMode(QFileDialog.FileMode.ExistingFile)
             path, _ = dialog.getOpenFileName(
                 self, groupbox.title(), widget.text(),
                 "%s (*%s);;All files (*)" % (groupbox.title(), DLL_FILTER))
@@ -169,21 +167,21 @@ class Settings(QDialog, Ui_Settings):
 
     def get_size_safe(self):
         try:
-            size = self.qset.value("size", SIZE_1X)
+            size = self.qset.value("size", SIZE_2X)
         except TypeError:
-            size = SIZE_1X
+            size = SIZE_2X
         if not type(size) == tuple:
-            size = SIZE_1X
+            size = SIZE_2X
         if len(size) != 2:
-            size = SIZE_1X
+            size = SIZE_2X
         if type(size[0]) != int or type(size[1]) != int:
-            size = SIZE_1X
+            size = SIZE_2X
         if size[0] <= 0 or size[1] <= 0:
-            size = SIZE_1X
+            size = SIZE_2X
         return size
 
     def get_parameter_help_safe(self, parameter):
-        help = self.core.config.get_parameter_help("NoCompiledJump")
+        help = self.core.config.get_parameter_help(parameter)
         if help is not None:
             return help.decode()
         return ""
@@ -198,18 +196,17 @@ class Settings(QDialog, Ui_Settings):
 
     def set_section(self, combo, button, settings):
         if settings:
-            if combo != self.comboInput:
-                section, desc = self.get_section(combo)
-                settings.set_section(section, desc)
-                self.core.config.open_section(section)
-                items = self.core.config.parameters[
-                    self.core.config.section].items()
-                if items:
-                    button.setEnabled(True)
-                else:
-                    button.setEnabled(False)
-            else:
+            section, desc = self.get_section(combo)
+            if section == "Input-Sdl":
+                section = "Input-SDL-Control1"
+            settings.set_section(section, desc)
+            self.core.config.open_section(section)
+            items = self.core.config.parameters[
+                self.core.config.section].items()
+            if items:
                 button.setEnabled(True)
+            else:
+                button.setEnabled(False)
         else:
             button.setEnabled(False)
 
@@ -237,11 +234,7 @@ class Settings(QDialog, Ui_Settings):
 
     def set_video(self):
         self.core.config.open_section("Video-General")
-
         self.set_resolution()
-
-        self.checkEnableVidExt.setChecked(
-            bool(self.get_int_safe("enable_vidext", 1)))
 
         self.checkFullscreen.setChecked(
             bool(self.core.config.get_parameter("Fullscreen")))
@@ -252,15 +245,11 @@ class Settings(QDialog, Ui_Settings):
         self.checkVsync.setToolTip(
             self.get_parameter_help_safe("VerticalSync"))
 
-        if sys.platform == "win32":
-            self.checkKeepAspect.setChecked(False)
-            self.checkKeepAspect.setEnabled(False)
-        else:
-            keep_aspect = bool(self.get_int_safe("keep_aspect", 1))
-            self.checkKeepAspect.setChecked(keep_aspect)
+        self.checkEnableVidExt.setChecked(
+            bool(self.get_int_safe("enable_vidext", 1)))
 
-        disable_screensaver = bool(self.get_int_safe("disable_screensaver", 1))
-        self.checkDisableScreenSaver.setChecked(disable_screensaver)
+        self.checkDisableScreenSaver.setChecked(bool(self.get_int_safe("disable_screensaver", 1)))
+        self.checkPauseOnFocusLoss.setChecked(bool(self.get_int_safe("pause_on_focus_loss", 0)))
 
     def set_core(self):
         self.core.config.open_section("Core")
@@ -299,10 +288,14 @@ class Settings(QDialog, Ui_Settings):
                 combo.addItem(name)
                 index = combo.findText(str(name))
                 combo.setItemData(index, plugin_desc)
-                combo.setItemData(index, plugin_desc, Qt.ToolTipRole)
+                combo.setItemData(index, plugin_desc, Qt.ItemDataRole.ToolTipRole)
             current = self.qset.value("Plugins/%s" % (
                 PLUGIN_NAME[plugin_type]), PLUGIN_DEFAULT[plugin_type])
             index = combo.findText(current)
+            if index == -1:
+                current = self.qset.value("Plugins/%s" % (
+                    PLUGIN_NAME[plugin_type]), PLUGIN_FALLBACK[plugin_type])
+                index = combo.findText(current)
             if index == -1:
                 index = 0
             combo.setCurrentIndex(index)
@@ -321,16 +314,20 @@ class Settings(QDialog, Ui_Settings):
                 "%sx%s" % (w, h), (w, h))
 
         index = self.comboResolution.findText(
-            "%sx%s" % (width, height), Qt.MatchExactly)
+            "%sx%s" % (width, height), Qt.MatchFlag.MatchExactly)
         if index == -1: index = 0
         self.comboResolution.setCurrentIndex(index)
         self.comboResolution.setEnabled(not self.parent.vidext)
 
     def save_paths(self):
-        self.qset.setValue("Paths/Library", self.pathLibrary.text())
-        self.qset.setValue("Paths/Plugins", self.pathPlugins.text())
-        self.qset.setValue("Paths/Data", self.pathData.text())
-        self.qset.setValue("Paths/ROM", self.pathROM.text())
+        if self.pathLibrary.text():
+            self.qset.setValue("Paths/Library", self.pathLibrary.text())
+        if self.pathPlugins.text():
+            self.qset.setValue("Paths/Plugins", self.pathPlugins.text())
+        if self.pathData.text():
+            self.qset.setValue("Paths/Data", self.pathData.text())
+        if self.pathROM.text():
+            self.qset.setValue("Paths/ROM", self.pathROM.text())
 
     def save_video(self):
         self.core.config.open_section("Video-General")
@@ -342,9 +339,10 @@ class Settings(QDialog, Ui_Settings):
         self.core.config.set_parameter("ScreenHeight", int(height))
         self.core.config.set_parameter("Fullscreen", self.checkFullscreen.isChecked())
         self.core.config.set_parameter("VerticalSync", self.checkVsync.isChecked())
-        self.qset.setValue("keep_aspect", int(self.checkKeepAspect.isChecked()))
-        self.qset.setValue("disable_screensaver", int(self.checkDisableScreenSaver.isChecked()))
+
         self.qset.setValue("enable_vidext", int(self.checkEnableVidExt.isChecked()))
+        self.qset.setValue("disable_screensaver", int(self.checkDisableScreenSaver.isChecked()))
+        self.qset.setValue("pause_on_focus_loss", int(self.checkPauseOnFocusLoss.isChecked()))
 
     def save_core(self):
         self.core.config.open_section("Core")

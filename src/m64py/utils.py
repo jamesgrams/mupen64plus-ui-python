@@ -13,30 +13,14 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-import os
 import re
-
-
-def which(prog):
-    def is_exe(fpath):
-        return os.path.exists(fpath) and os.access(fpath, os.X_OK)
-    fpath, fname = os.path.split(prog)
-    if fpath:
-        if is_exe(prog):
-            return prog
-    else:
-        for path in os.environ["PATH"].split(os.pathsep):
-            filename = os.path.join(path, prog)
-            if is_exe(filename):
-                return filename
-    return None
 
 
 def version_split(ver):
     return "%d.%d.%d" % (
         ((ver >> 16) & 0xffff),
         ((ver >> 8) & 0xff),
-        ((ver & 0xff)))
+        (ver & 0xff))
 
 
 def sl(mot):
@@ -71,7 +55,7 @@ def format_options(param_help):
     if not param_help:
         return None
     items = re.findall(
-        "(\d+|[\d,-]+)\s?=\s?([\w/ %-]+)", param_help)
+        r"(\d+|[\d,-]+)\s?=\s?([\w/ %-]+)", param_help)
     for item in items:
         key, value = item
         if '-' in key[1:] or ',' in key:
