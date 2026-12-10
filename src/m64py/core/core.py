@@ -163,12 +163,6 @@ class Core:
             if use_vidext:
                 self.override_vidext()
             self.config = Config(self)
-            if SAVE_DIR is not None:
-                self.config.open_section("Core")
-                self.config.set_parameter("SaveSRAMPath", os.fsencode(SAVE_DIR))
-            if SCREENSHOT_DIR is not None:
-                self.config.open_section("Core")
-                self.config.set_parameter("ScreenshotPath", os.fsencode(SCREENSHOT_DIR))
         else:
             log.debug("core_startup()")
             log.warn("error starting '%s' library" % self.core_name)
@@ -356,8 +350,23 @@ class Core:
 
     def execute(self):
         """Starts the emulator and begin executing the ROM image."""
-        rval = self.m64p.CoreDoCommand(
-            M64CMD_EXECUTE, 0, None)
+        # The frontend saves its regular configuration before starting the ROM.
+        # Apply per-launch paths only to the running core.
+        paths = {"SaveSRAMPath": SAVE_DIR, "ScreenshotPath": SCREENSHOT_DIR}
+        saved = {}
+        if any(value is not None for value in paths.values()):
+            # The GUI independently selects sections on self.config.
+            config = Config(self)
+            config.open_section("Core")
+        try:
+            for name, value in paths.items():
+                if value is not None:
+                    saved[name] = config.get_parameter(name)
+                    config.set_parameter(name, os.fsencode(value))
+            rval = self.m64p.CoreDoCommand(M64CMD_EXECUTE, 0, None)
+        finally:
+            for name, value in saved.items():
+                config.set_parameter(name, value)
         if rval != M64ERR_SUCCESS:
             log.warn(self.error_message(rval))
         return rval

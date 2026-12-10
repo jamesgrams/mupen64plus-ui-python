@@ -138,13 +138,11 @@ class Config:
 
         if param_ctype != C.c_char_p:
             param_value = C.byref(param_ctype(param_value))
-            param_arg_type = C.POINTER(param_ctype)
         else:
             param_value = param_ctype(param_value)
-            param_arg_type = param_ctype
 
         self.m64p.ConfigSetParameter.argtypes = [
-            C.c_void_p, C.c_char_p, C.c_int, param_arg_type]
+            C.c_void_p, C.c_char_p, C.c_int, C.c_void_p]
         rval = self.m64p.ConfigSetParameter(
             self.config_handle, C.c_char_p(param_name.encode()),
             C.c_int(param_type), param_value)
@@ -160,12 +158,13 @@ class Config:
             param_ctype = M64_CTYPE[param_type]
         except KeyError:
             return
-        if param_ctype != C.c_char_p:
-            maxsize = C.sizeof(M64_CTYPE[param_type])
-            param_value = C.pointer(param_ctype())
-        else:
-            maxsize = 256
-            param_value = C.create_string_buffer(maxsize)
+        if param_ctype == C.c_char_p:
+            self.m64p.ConfigGetParamString.argtypes = [C.c_void_p, C.c_char_p]
+            self.m64p.ConfigGetParamString.restype = C.c_char_p
+            return self.m64p.ConfigGetParamString(self.config_handle, param_name.encode())
+
+        maxsize = C.sizeof(param_ctype)
+        param_value = C.pointer(param_ctype())
 
         self.m64p.ConfigGetParameter.argtypes = [
             C.c_void_p, C.c_char_p, C.c_int, C.c_void_p, C.c_int]
@@ -176,11 +175,7 @@ class Config:
             log.debug("get_parameter()")
             log.warn(self.core.error_message(rval))
             return rval
-        else:
-            if param_ctype == C.c_char_p:
-                return param_value.value
-            else:
-                return param_value.contents.value
+        return param_value.contents.value
 
     def get_parameter_type(self, param_name):
         """Retrieves the type of one of the emulator's parameters."""
